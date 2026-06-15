@@ -111,12 +111,17 @@ class SingleRoIExtractor3D(nn.Module):
         feat = torch.cat(feat, axis=1).contiguous()
 
         roi_feats = []
+        rois_fp32 = rois.float()
         for t in range(feat.size(2)):
             frame_feat = feat[:, :, t].contiguous()
-            roi_feat = self.roi_layer(frame_feat, rois)
+            # roi_align is sensitive to AMP dtype mismatches, so run it in fp32.
+            feat_dtype = frame_feat.dtype
+            roi_feat = self.roi_layer(frame_feat.float(), rois_fp32)
+            roi_feat = roi_feat.to(feat_dtype)
             if self.with_global:
-                global_feat = self.global_pool(frame_feat.contiguous())
-                inds = rois[:, 0].type(torch.int64)
+                global_feat = self.global_pool(frame_feat.float().contiguous())
+                global_feat = global_feat.to(feat_dtype)
+                inds = rois_fp32[:, 0].type(torch.int64)
                 global_feat = global_feat[inds]
                 roi_feat = torch.cat([roi_feat, global_feat], dim=1)
                 roi_feat = roi_feat.contiguous()
